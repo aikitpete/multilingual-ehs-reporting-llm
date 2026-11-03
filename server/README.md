@@ -37,10 +37,12 @@ secret, and `403` for everything when `ADMIN_SECRET` is unset (default deny).
 | `ADMIN_SECRET` | Shared secret for admin routes. Also unlocks full `GET /reports` (with `lang`, `langLabel`, `photoUri`). |
 | `DEMO_OPEN=1` | Explicit demo opt-out: admin routes run without a secret. Leave unset outside a local demo. |
 
-The dashboards read the secret from the browser's localStorage. Set it once
-per browser: `localStorage.setItem('anjeontok-admin-secret', '<secret>')`.
-Without it, the management page shows no worker language and its
-generate/clear/delete actions are refused.
+The dashboards (`manager.html`, `government.html`) have a sign-in box: type the
+secret once per tab. It is kept in `sessionStorage` (gone when the tab closes)
+and never written to `localStorage`. Browsers that already have
+`localStorage['anjeontok-admin-secret']` still work. Without a secret, the
+management page shows no worker language and its generate/clear/delete actions
+are refused.
 
 `POST /reports` accepts at most 16 KB, keeps only known fields, and returns
 `400` for a missing or unknown `category`/`severity`/`location`. Send an

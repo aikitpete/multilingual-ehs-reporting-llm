@@ -114,6 +114,18 @@
   }
 </style>
 
+<div id="admin-signin" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; padding:8px 12px; border:1px solid #ddd; border-radius:8px; font-size:13px; background:#fff;">
+  <form id="admin-signin-form" style="display:none; align-items:center; gap:8px; margin:0;">
+    <label for="admin-signin-input">Admin secret</label>
+    <input id="admin-signin-input" type="password" autocomplete="off" style="font:inherit; padding:4px 6px;">
+    <button type="submit" style="font:inherit; padding:4px 10px;">Sign in</button>
+  </form>
+  <span id="admin-signin-state" style="display:none; align-items:center; gap:8px;">
+    <span>Signed in for admin actions in this tab.</span>
+    <button type="button" id="admin-signout-btn" style="font:inherit; padding:4px 10px;">Sign out</button>
+  </span>
+</div>
+
 <div class="app">
   <nav class="side">
     <div class="brand"><div class="sq"></div><span>안전톡</span></div>
@@ -239,15 +251,45 @@
   </div>
 </div>
 <script>
-// Admin secret for mutating and full-data requests. Stored once per browser:
-//   localStorage.setItem('anjeontok-admin-secret', '<secret>')
+// Admin secret for mutating and full-data requests. Entered in the sign-in box
+// and kept in sessionStorage (gone when the tab closes). localStorage is only
+// read, as a fallback for browsers set up with the older manual step.
+var ADMIN_SECRET_KEY = 'anjeontok-admin-secret';
+function storedAdminSecret() {
+  try { return sessionStorage.getItem(ADMIN_SECRET_KEY) || localStorage.getItem(ADMIN_SECRET_KEY); } catch (e) { return null; }
+}
 function adminHeaders(extra) {
   var h = extra || {};
-  var secret = null;
-  try { secret = localStorage.getItem('anjeontok-admin-secret'); } catch (e) { /* storage blocked */ }
+  var secret = storedAdminSecret();
   if (secret) h['x-admin-secret'] = secret;
   return h;
 }
+function setupAdminSignIn() {
+  var box = document.getElementById('admin-signin');
+  var form = document.getElementById('admin-signin-form');
+  var input = document.getElementById('admin-signin-input');
+  var state = document.getElementById('admin-signin-state');
+  function refresh() {
+    var on = !!storedAdminSecret();
+    box.style.display = 'flex';
+    form.style.display = on ? 'none' : 'flex';
+    state.style.display = on ? 'flex' : 'none';
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = input.value.trim();
+    input.value = '';
+    if (!value) return;
+    try { sessionStorage.setItem(ADMIN_SECRET_KEY, value); } catch (err) { /* storage blocked */ }
+    location.reload(); // rows already on screen were rendered without the admin view
+  });
+  document.getElementById('admin-signout-btn').addEventListener('click', function () {
+    try { sessionStorage.removeItem(ADMIN_SECRET_KEY); localStorage.removeItem(ADMIN_SECRET_KEY); } catch (err) { /* storage blocked */ }
+    location.reload();
+  });
+  refresh();
+}
+setupAdminSignIn();
 
 // Allow-list pass for server-supplied HTML before innerHTML: kept tags lose
 // their attributes, every other element is replaced by its text.
