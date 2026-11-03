@@ -453,6 +453,28 @@ function adminHeaders(extra) {
   if (secret) h['x-admin-secret'] = secret;
   return h;
 }
+
+// Escape text before it goes into an innerHTML string.
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Allow-list pass for server-supplied HTML before innerHTML: kept tags lose
+// their attributes, every other element is replaced by its text.
+var SAFE_HTML_TAGS = { H3: 1, H4: 1, P: 1, UL: 1, OL: 1, LI: 1, B: 1, STRONG: 1, I: 1, EM: 1, BR: 1, SPAN: 1, DIV: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1 };
+function safeHtml(html) {
+  var doc = new DOMParser().parseFromString('<body>' + String(html == null ? '' : html) + '</body>', 'text/html');
+  (function clean(node) {
+    Array.prototype.slice.call(node.childNodes).forEach(function (child) {
+      if (child.nodeType === 3) return;
+      if (child.nodeType !== 1) { node.removeChild(child); return; }
+      clean(child);
+      if (!SAFE_HTML_TAGS[child.tagName]) { node.replaceChild(doc.createTextNode(child.textContent), child); return; }
+      Array.prototype.slice.call(child.attributes).forEach(function (a) { child.removeAttribute(a.name); });
+    });
+  })(doc.body);
+  return doc.body.innerHTML;
+}
 </script>
 <script>
   // Set before any other script below runs — several IIFEs POST to this on
@@ -798,8 +820,8 @@ function adminHeaders(extra) {
 
     function cardHtml(r, material, lang) {
       var quiz = (QUIZ_BY_CATEGORY_LANG[r.cat] && QUIZ_BY_CATEGORY_LANG[r.cat][lang]) || QUIZ_BY_CATEGORY_LANG.Other[lang] || material.quiz;
-      var title = (r.native[lang] && r.native[lang][0]) || material.titleEn;
-      var loc = (r.native[lang] && r.native[lang][1]) || r.krLoc;
+      var title = escHtml((r.native[lang] && r.native[lang][0]) || material.titleEn);
+      var loc = escHtml((r.native[lang] && r.native[lang][1]) || r.krLoc);
       var caption = (TRAINING_UI.captionTpl[lang] || TRAINING_UI.captionTpl.en).replace('{loc}', loc);
       var thumbCls = 'hz-thumb-' + ({ Fall: 'fall', Electrical: 'electrical', Fire: 'fire', Heat: 'heat', Chemical: 'chemical' }[r.cat] || 'fall');
       return (
@@ -1062,10 +1084,10 @@ function adminHeaders(extra) {
           tr.setAttribute('data-lang', langName);
           tr.setAttribute('data-report-id', rep.id);
           tr.innerHTML =
-            '<td class="main"><span class="hz-thumb ' + thumbCls + '"></span>📱 ' + title + '</td>' +
-            '<td>' + cat + '</td>' +
-            '<td><span class="pill ' + sevClass + '">' + sevLabel + '</span></td>' +
-            '<td>' + loc + '</td>' +
+            '<td class="main"><span class="hz-thumb ' + thumbCls + '"></span>📱 ' + escHtml(title) + '</td>' +
+            '<td>' + escHtml(cat) + '</td>' +
+            '<td><span class="pill ' + sevClass + '">' + escHtml(sevLabel) + '</span></td>' +
+            '<td>' + escHtml(loc) + '</td>' +
             '<td>New</td>' +
             '<td class="uploaded">' + uploaded + '</td>' +
             '<td><button type="button" class="row-delete-btn" title="Delete this report">✕</button></td>';
@@ -1103,7 +1125,7 @@ function adminHeaders(extra) {
       var max = byLoc[0] ? byLoc[0].count : 1;
       el.innerHTML = byLoc.map(function (l) {
         var pct = Math.round((l.count / max) * 100);
-        return '<div class="c-row"><span class="lbl">' + l.key + '</span><div class="c-track"><div class="c-fill" style="width:' + pct + '%"></div></div><span class="pct">' + l.count + '</span></div>';
+        return '<div class="c-row"><span class="lbl">' + escHtml(l.key) + '</span><div class="c-track"><div class="c-fill" style="width:' + pct + '%"></div></div><span class="pct">' + l.count + '</span></div>';
       }).join('');
     }
 
@@ -1139,7 +1161,7 @@ function adminHeaders(extra) {
         '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r - 20) + '" fill="var(--surface)" />' +
         '<text x="' + cx + '" y="' + (cy + 7) + '" text-anchor="middle" font-size="22" font-weight="800" fill="var(--ink)">' + total + '</text>';
       document.getElementById('severity-legend').innerHTML = bySev.map(function (s) {
-        return '<span><span class="chart-legend-dot" style="background:' + (SEV_CHART_COLOR[s.key] || 'var(--muted)') + '"></span>' + s.key + ' (' + s.count + ')</span>';
+        return '<span><span class="chart-legend-dot" style="background:' + (SEV_CHART_COLOR[s.key] || 'var(--muted)') + '"></span>' + escHtml(s.key) + ' (' + s.count + ')</span>';
       }).join('');
 
       // Category bars, sized to the panel width so it stays readable
@@ -1216,7 +1238,7 @@ function adminHeaders(extra) {
     function showSiteReport(html, skipAnim) {
       var empty = document.getElementById('site-report-empty');
       var content = document.getElementById('site-report-content');
-      content.innerHTML = html;
+      content.innerHTML = safeHtml(html);
       empty.style.display = 'none';
       content.style.display = '';
       if (!skipAnim) {
