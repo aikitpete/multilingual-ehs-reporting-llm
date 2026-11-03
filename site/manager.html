@@ -638,7 +638,9 @@ function safeHtml(html) {
       Fire: { ko: '화재', vi: 'CHÁY', uz: 'YONGʻIN', zh: '火灾', en: 'FIRE' },
       Heat: { ko: '고온', vi: 'NHIỆT ĐỘ CAO', uz: 'YUQORI HARORAT', zh: '高温', en: 'HEAT' },
       Chemical: { ko: '화학물질', vi: 'HÓA CHẤT', uz: 'KIMYOVIY MODDA', zh: '化学品', en: 'CHEMICAL' },
-      Other: { ko: '위험 요소', vi: 'NGUY HIỂM', uz: 'XAVF', zh: '危险', en: 'HAZARD' },
+      // Other must differ from every signal word in its language (vi/zh
+      // collided with High). Pending native review, like the quiz strings.
+      Other: { ko: '위험 요소', vi: 'MỐI NGUY', uz: 'XAVF', zh: '危害因素', en: 'HAZARD' },
     };
 
     function render() {
