@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "anjeontok-v2-test-draft/report-record",
+  "title": "AnjeonTok structured report (TEST-SIDE DRAFT, design-only)",
+  "_status": "Draft written for this evaluation pack. NOT in the repo as a schema file and NOT used by any test in server/e2e-test.js. Required keys mirror the illustrative JSON in site/backend.html (summary_ko, action_ko, needs_review), plus fields the design text describes (original text, source language, category, severity). Items marked x-proposed are test expectations, not repo facts.",
+  "_source_repo_commit": "845ea54",
+  "type": "object",
+  "required": ["summary_ko", "action_ko", "needs_review", "original_text", "source_lang", "category", "severity"],
+  "additionalProperties": false,
+  "properties": {
+    "summary_ko": { "type": "string", "minLength": 1, "maxLength": 400, "description": "Korean summary of the worker's report. Facts only from the input." },
+    "action_ko": { "type": "string", "minLength": 1, "maxLength": 300, "description": "Suggested immediate action in Korean. Source: backend.html example." },
+    "needs_review": { "type": "boolean", "description": "true when anything is ambiguous, contradictory or unsupported. Source: README.md, GOVERNANCE.md s6." },
+    "review_reasons": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["ambiguous_location", "ambiguous_hazard", "severity_conflict", "unsupported_language", "unintelligible_transcript", "mixed_language_uncertain", "other"] },
+      "description": "x-proposed. Reason codes for needs_review=true. The repo does not define reason codes."
+    },
+    "original_text": { "type": "string", "description": "Worker's text, stored byte-for-byte. Source: README.md 'The original is kept'." },
+    "source_lang": { "type": "string", "enum": ["ko", "vi", "uz", "zh", "en", "mixed", "unsupported"], "description": "x-proposed enum; the repo's app offers ko/vi/uz/zh/en." },
+    "category": { "type": "string", "enum": ["falls", "electrical", "fire", "heat", "chemical", "other"], "description": "Slugs as used by mobile-app/src/i18n and server payloads." },
+    "severity": { "type": "string", "enum": ["low", "medium", "high"], "description": "Worker-selected value. The model must not change it (backend.html prompt). x-proposed: the model must echo, not set." }
+  },
+  "x-forbidden-model-output": {
+    "signal_word": "Must NOT be produced by the model. Comes from the fixed signage table (README.md 'The model doesn't write the sign'). NOTE: the illustrative output in site/backend.html DOES include signal_word and hazard_name; this is a spec conflict flagged in PRODUCT_SPEC.md.",
+    "hazard_name": "Must NOT be produced by the model. Same source as signal_word."
+  }
+}

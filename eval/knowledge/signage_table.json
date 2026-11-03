@@ -1,0 +1,94 @@
+{
+  "_status": "Extracted from the repo for evaluation. NOT used by any test in server/e2e-test.js. Lives only in client-side JavaScript.",
+  "_source": {
+    "file": "site/manager.html",
+    "lines": "597-612 (var SIGNAL_WORD, var HAZARD_NAME)",
+    "repo_commit": "845ea54"
+  },
+  "_category_slug_map_source": {
+    "file": "site/manager.html",
+    "line": 958,
+    "CAT_DISPLAY": {
+      "falls": "Fall",
+      "electrical": "Electrical",
+      "fire": "Fire",
+      "heat": "Heat",
+      "chemical": "Chemical",
+      "other": "Other"
+    },
+    "note": "Live app slugs map to table keys via CAT_DISPLAY; lookup is case-sensitive and unknown slugs fall back to 'Other'."
+  },
+  "_known_issues": [
+    "vi: 'NGUY HIỂM' is both the High signal word and the Other hazard name",
+    "zh: '危险' is both the High signal word and the Other hazard name",
+    "ko/uz/en: no collisions",
+    "Low signal word in uz is 'EHTIYOT BOʻLING' (modifier apostrophe U+02BB), copied as-is"
+  ],
+  "SIGNAL_WORD": {
+    "High": {
+      "ko": "위험",
+      "vi": "NGUY HIỂM",
+      "uz": "XAVFLI",
+      "zh": "危险",
+      "en": "DANGER"
+    },
+    "Medium": {
+      "ko": "경고",
+      "vi": "CẢNH BÁO",
+      "uz": "OGOHLANTIRISH",
+      "zh": "警告",
+      "en": "WARNING"
+    },
+    "Low": {
+      "ko": "주의",
+      "vi": "THẬN TRỌNG",
+      "uz": "EHTIYOT BOʻLING",
+      "zh": "注意",
+      "en": "CAUTION"
+    }
+  },
+  "HAZARD_NAME": {
+    "Fall": {
+      "ko": "추락",
+      "vi": "TÉ NGÃ",
+      "uz": "YIQILISH",
+      "zh": "坠落",
+      "en": "FALL"
+    },
+    "Electrical": {
+      "ko": "감전",
+      "vi": "ĐIỆN GIẬT",
+      "uz": "TOK URISHI",
+      "zh": "触电",
+      "en": "ELECTRIC SHOCK"
+    },
+    "Fire": {
+      "ko": "화재",
+      "vi": "CHÁY",
+      "uz": "YONGʻIN",
+      "zh": "火灾",
+      "en": "FIRE"
+    },
+    "Heat": {
+      "ko": "고온",
+      "vi": "NHIỆT ĐỘ CAO",
+      "uz": "YUQORI HARORAT",
+      "zh": "高温",
+      "en": "HEAT"
+    },
+    "Chemical": {
+      "ko": "화학물질",
+      "vi": "HÓA CHẤT",
+      "uz": "KIMYOVIY MODDA",
+      "zh": "化学品",
+      "en": "CHEMICAL"
+    },
+    "Other": {
+      "ko": "위험 요소",
+      "vi": "NGUY HIỂM",
+      "uz": "XAVF",
+      "zh": "危险",
+      "en": "HAZARD"
+    }
+  }
+}
