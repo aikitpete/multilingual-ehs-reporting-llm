@@ -246,9 +246,9 @@
   var GOV_BASELINE_REPORTS = 1204;
   var GOV_SERVER_URL = 'https://teacher-achieved-encyclopedia-precipitation.trycloudflare.com';
   function pollGovReportCount() {
-    fetch(GOV_SERVER_URL + '/reports').then(function (r) { return r.json(); }).then(function (list) {
+    fetch(GOV_SERVER_URL + '/reports/count').then(function (r) { return r.json(); }).then(function (body) {
       var el = document.getElementById('gov-report-count');
-      if (el) el.textContent = (GOV_BASELINE_REPORTS + list.length).toLocaleString();
+      if (el) el.textContent = (GOV_BASELINE_REPORTS + body.count).toLocaleString();
     }).catch(function () { /* server not reachable — demo still works with the baseline number */ });
   }
   pollGovReportCount();

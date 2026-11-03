@@ -26,6 +26,16 @@ const trainingMaterials = [];
 // reload shows the previous result immediately instead of an empty state.
 const aiReportCache = {};
 
+// Fields returned to unauthenticated callers. Worker language and the device
+// photo path identify the worker, so they are left out of the public view.
+const PUBLIC_REPORT_FIELDS = ['id', 'receivedAt', 'category', 'categoryLabel', 'severity', 'severityLabel', 'location', 'note'];
+
+function publicReport(r) {
+  const out = {};
+  for (const k of PUBLIC_REPORT_FIELDS) if (k in r) out[k] = r[k];
+  return out;
+}
+
 // Real LLM call when an API key is configured; otherwise (or on any
 // failure/timeout) falls back to `fallback: true` with no feedback text,
 // and the app shows its own localized "looks good" message. Never throws,
@@ -170,7 +180,13 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
 
   if (req.url === '/reports' && req.method === 'GET') {
-    return send(res, 200, reports);
+    return send(res, 200, reports.map(publicReport));
+  }
+
+  // Aggregate count for the government page, so it never has to download
+  // the full report list just to count it.
+  if (req.url === '/reports/count' && req.method === 'GET') {
+    return send(res, 200, { count: reports.length });
   }
 
   if (req.url === '/reports' && req.method === 'POST') {
