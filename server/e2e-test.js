@@ -255,6 +255,22 @@ async function run() {
   const countAfter = (await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json()).length;
   check('rejected reports are not stored', countAfter === countBefore + 1);
 
+  // 16. Double-submit guard: a repeated Idempotency-Key returns the original report.
+  const idemBody = JSON.stringify({ ...sample, note: 'double tap' });
+  const idemHeaders = { 'Content-Type': 'application/json', 'Idempotency-Key': 'e2e-draft-0001' };
+  const idemFirst = await fetch(`${BASE}/reports`, { method: 'POST', headers: idemHeaders, body: idemBody });
+  const idemFirstBody = await idemFirst.json();
+  const idemSecond = await fetch(`${BASE}/reports`, { method: 'POST', headers: idemHeaders, body: idemBody });
+  const idemSecondBody = await idemSecond.json();
+  check('first submit with an Idempotency-Key is stored (201)', idemFirst.status === 201);
+  check('repeat submit with the same key returns 200 and the original id', idemSecond.status === 200 && idemSecondBody.id === idemFirstBody.id);
+  const idemStored = (await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json()).filter((r) => r.note === 'double tap');
+  check('double submit produces exactly one stored report', idemStored.length === 1);
+  const badKey = await fetch(`${BASE}/reports`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'bad key!' }, body: idemBody,
+  });
+  check('a malformed Idempotency-Key is rejected with 400', badKey.status === 400);
+
   return steps;
 }
 

@@ -47,6 +47,8 @@ function requireAdmin(req, res) {
 
 const reports = [];
 const trainingMaterials = [];
+// Idempotency-Key -> id of the report it created (cleared on dev reset).
+const idempotencyIndex = new Map();
 
 // Limits and allowed values for POST /reports. Unknown fields are dropped.
 const MAX_REPORT_BYTES = 16 * 1024;
@@ -271,8 +273,23 @@ const server = http.createServer((req, res) => {
       }
       const checked = validateReport(data);
       if (checked.error) return send(res, 400, { error: checked.error });
+
+      // Double-submit guard: the app sends one Idempotency-Key per draft. A
+      // repeat of a key already stored returns the original report (200), not a
+      // second record.
+      const key = req.headers['idempotency-key'];
+      if (key !== undefined) {
+        if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) {
+          return send(res, 400, { error: 'Idempotency-Key must be 8-128 characters: letters, digits, . _ : -' });
+        }
+        const seenId = idempotencyIndex.get(key);
+        const seen = seenId && reports.find((r) => r.id === seenId);
+        if (seen) return send(res, 200, seen);
+      }
+
       const report = { ...checked.report, id: 'r' + crypto.randomBytes(6).toString('hex'), receivedAt: new Date().toISOString() };
       reports.unshift(report);
+      if (key !== undefined) idempotencyIndex.set(key, report.id);
       console.log('New report:', report.categoryLabel || report.category, report.severityLabel || report.severity, '(' + (report.lang || '-') + ')');
       send(res, 201, report);
     });
@@ -317,6 +334,7 @@ const server = http.createServer((req, res) => {
     if (!requireAdmin(req, res)) return;
     reports.length = 0;
     trainingMaterials.length = 0;
+    idempotencyIndex.clear();
     console.log('Reports and training materials cleared (dev reset).');
     return send(res, 200, { ok: true });
   }
