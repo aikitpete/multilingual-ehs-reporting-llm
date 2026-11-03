@@ -59,10 +59,14 @@ const SEVERITY_COLOR = { low: C.low, medium: C.accent, high: C.high };
 // random URL each time.
 const SERVER_URL = 'https://teacher-achieved-encyclopedia-precipitation.trycloudflare.com';
 
-function postReportToServer(report) {
+// One Idempotency-Key per report draft: a double-tapped Submit sends the same
+// key again, so the server stores one report. Reset when a new draft starts.
+let draftSubmitKey = null;
+
+function postReportToServer(report, idempotencyKey) {
   fetch(SERVER_URL + '/reports', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify(report),
   }).catch(() => {
     // Best-effort for the demo: the report still shows up locally in the
@@ -104,6 +108,7 @@ export default function App() {
   const tr = (key) => t(lang, key);
 
   function startReport() {
+    draftSubmitKey = null;
     setDraft({ photoUri: null, samplePhoto: false, pin: null, category: null, location: DEFAULT_LOCATION, severity: null, note: '', aiDescribe: null });
     setScreen('report_form');
   }
@@ -113,6 +118,7 @@ export default function App() {
   // and presses the real Submit button themselves. No part of this
   // touches postReportToServer / the report pipeline directly.
   function loadDemoScenario(scenario) {
+    draftSubmitKey = null;
     setDraft({
       photoUri: null,
       samplePhoto: CATEGORY_PHOTO[scenario.category] || null,
@@ -191,6 +197,7 @@ export default function App() {
   }
 
   function submitReport() {
+    if (!draftSubmitKey) draftSubmitKey = 'app-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
     postReportToServer({
       category: draft.category,
       categoryLabel: tr(`report.category.${draft.category}`),
@@ -206,7 +213,7 @@ export default function App() {
       // falls back to CATEGORY_PHOTO[category] for those instead.
       photoUri: draft.photoUri || null,
       pin: draft.pin || null,
-    });
+    }, draftSubmitKey);
     setScreen('report_submitted');
   }
 
