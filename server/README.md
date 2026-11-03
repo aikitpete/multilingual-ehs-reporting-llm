@@ -25,6 +25,28 @@ it into:
 - `site/manager.html` → `MOBILE_SERVER_URL`
 - `site/government.html` → `GOV_SERVER_URL`
 
+## Admin routes and environment
+
+Mutating dashboard routes need the shared secret in the `x-admin-secret`
+header: `DELETE /reports`, `DELETE /reports/:id`, `POST /training-materials`,
+`POST /ai-report/:key`. Responses: `401` with no header, `403` with a wrong
+secret, and `403` for everything when `ADMIN_SECRET` is unset (default deny).
+
+| Env var | Effect |
+|---|---|
+| `ADMIN_SECRET` | Shared secret for admin routes. Also unlocks full `GET /reports` (with `lang`, `langLabel`, `photoUri`). |
+| `DEMO_OPEN=1` | Explicit demo opt-out: admin routes run without a secret. Leave unset outside a local demo. |
+
+The dashboards read the secret from the browser's localStorage. Set it once
+per browser: `localStorage.setItem('anjeontok-admin-secret', '<secret>')`.
+Without it, the management page shows no worker language and its
+generate/clear/delete actions are refused.
+
+`POST /reports` accepts at most 16 KB, keeps only known fields, and returns
+`400` for a missing or unknown `category`/`severity`/`location`. Send an
+`Idempotency-Key` header (8–128 characters) to make a retry return the
+original report with `200` instead of storing a second one.
+
 ## Testing the critical path
 
 `node server/e2e-test.js` spins up its own throwaway copy of the server
