@@ -271,6 +271,42 @@ async function run() {
   });
   check('a malformed Idempotency-Key is rejected with 400', badKey.status === 400);
 
+  // 16b. Fallback duplicate guard for POSTs without an Idempotency-Key.
+  const dedupBody = JSON.stringify({ ...sample, note: 'dedup probe' });
+  const dedupJson = { 'Content-Type': 'application/json' };
+  const dedupFirst = await (await fetch(`${BASE}/reports`, { method: 'POST', headers: dedupJson, body: dedupBody })).json();
+  const dedupRes = await fetch(`${BASE}/reports`, { method: 'POST', headers: dedupJson, body: dedupBody });
+  check('identical body without a key within 10 s returns 200', dedupRes.status === 200);
+  check('identical body without a key returns the original id', (await dedupRes.json()).id === dedupFirst.id);
+  const dedupOtherClient = await fetch(`${BASE}/reports`, { method: 'POST', headers: { ...dedupJson, 'cf-connecting-ip': '203.0.113.7' }, body: dedupBody });
+  check('identical body from another client is stored (201)', dedupOtherClient.status === 201);
+  const dedupOther = await fetch(`${BASE}/reports`, { method: 'POST', headers: dedupJson, body: JSON.stringify({ ...sample, note: 'dedup probe 2' }) });
+  check('a different body from the same client is stored (201)', dedupOther.status === 201);
+  const dedupStored = (await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json()).filter((r) => r.note === 'dedup probe');
+  check('fallback guard leaves two stored reports for the two clients', dedupStored.length === 2);
+  await fetch(`${BASE}/reports/${dedupFirst.id}`, { method: 'DELETE', headers: ADMIN });
+  const afterDelete = await fetch(`${BASE}/reports`, { method: 'POST', headers: dedupJson, body: dedupBody });
+  check('after the original is deleted, the same body is stored again (201)', afterDelete.status === 201);
+
+  // Expiry: a second instance with a 300 ms window (the default is 10 s).
+  const shortPort = 4097;
+  const short = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
+    env: { ...process.env, PORT: String(shortPort), ADMIN_SECRET: '', DEMO_OPEN: '1', REPORT_DEDUP_MS: '300' },
+    stdio: 'pipe',
+  });
+  try {
+    const shortBase = `http://localhost:${shortPort}`;
+    for (let i = 0; i < 50; i++) {
+      try { await fetch(`${shortBase}/reports`); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); }
+    }
+    const first = await (await fetch(`${shortBase}/reports`, { method: 'POST', headers: dedupJson, body: dedupBody })).json();
+    await new Promise((r) => setTimeout(r, 400));
+    const later = await fetch(`${shortBase}/reports`, { method: 'POST', headers: dedupJson, body: dedupBody });
+    check('identical body after the window has passed is stored again (201)', later.status === 201 && (await later.json()).id !== first.id);
+  } finally {
+    short.kill();
+  }
+
   // 17. AI report HTML is sanitised on the way in: no script, handlers or links.
   const hostile = '<h4>Title</h4><p onclick="x">Hi <img src=x onerror=alert(1)></p><script>alert(2)</script>'
     + '<b>ok</b> <a href="javascript:x">link</a> a < b';

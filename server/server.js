@@ -50,6 +50,30 @@ const trainingMaterials = [];
 // Idempotency-Key -> id of the report it created (cleared on dev reset).
 const idempotencyIndex = new Map();
 
+// Fallback duplicate guard for POSTs without an Idempotency-Key. Window is
+// 10 s by default; REPORT_DEDUP_MS overrides it (the e2e test uses a short one).
+const DEDUP_WINDOW_MS = Number(process.env.REPORT_DEDUP_MS) || 10 * 1000;
+// "client|hash" -> { id, at } of the last report stored for that body.
+const recentBodies = new Map();
+
+// Behind the Cloudflare tunnel every request arrives from localhost, so prefer
+// the address Cloudflare sets. Cloudflare replaces any client-sent copy.
+function clientId(req) {
+  return String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || 'unknown');
+}
+
+// Stable hash of the stored fields: keys sorted, strings trimmed.
+function bodyHash(report) {
+  const fields = Object.keys(report).sort().map((k) => [k, typeof report[k] === 'string' ? report[k].trim() : report[k]]);
+  return crypto.createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+}
+
+function rememberBody(fallbackKey, id) {
+  const now = Date.now();
+  for (const [k, v] of recentBodies) if (now - v.at >= DEDUP_WINDOW_MS) recentBodies.delete(k);
+  recentBodies.set(fallbackKey, { id, at: now });
+}
+
 // Limits and allowed values for POST /reports. Unknown fields are dropped.
 const MAX_REPORT_BYTES = 16 * 1024;
 const CATEGORIES = ['falls', 'electrical', 'fire', 'heat', 'chemical', 'other'];
@@ -305,9 +329,19 @@ const server = http.createServer((req, res) => {
         if (seen) return send(res, 200, seen);
       }
 
+      // Fallback for requests without an Idempotency-Key: the same normalised
+      // body from the same client within DEDUP_WINDOW_MS returns the original.
+      const fallbackKey = key === undefined ? clientId(req) + '|' + bodyHash(checked.report) : null;
+      if (fallbackKey) {
+        const recent = recentBodies.get(fallbackKey);
+        const original = recent && reports.find((r) => r.id === recent.id);
+        if (original && Date.now() - recent.at < DEDUP_WINDOW_MS) return send(res, 200, original);
+      }
+
       const report = { ...checked.report, id: 'r' + crypto.randomBytes(6).toString('hex'), receivedAt: new Date().toISOString() };
       reports.unshift(report);
       if (key !== undefined) idempotencyIndex.set(key, report.id);
+      if (fallbackKey) rememberBody(fallbackKey, report.id);
       console.log('New report:', report.categoryLabel || report.category, report.severityLabel || report.severity, '(' + (report.lang || '-') + ')');
       send(res, 201, report);
     });
@@ -353,6 +387,7 @@ const server = http.createServer((req, res) => {
     reports.length = 0;
     trainingMaterials.length = 0;
     idempotencyIndex.clear();
+    recentBodies.clear();
     console.log('Reports and training materials cleared (dev reset).');
     return send(res, 200, { ok: true });
   }

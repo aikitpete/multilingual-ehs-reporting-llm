@@ -45,7 +45,7 @@ generate/clear/delete actions are refused.
 `POST /reports` accepts at most 16 KB, keeps only known fields, and returns
 `400` for a missing or unknown `category`/`severity`/`location`. Send an
 `Idempotency-Key` header (8–128 characters) to make a retry return the
-original report with `200` instead of storing a second one.
+original report with `200` instead of storing a second one. Without a key, an identical body from the same client (by `cf-connecting-ip`, else the socket address) within 10 seconds also returns the original with `200`.
 
 ## Testing the critical path
 
