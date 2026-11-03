@@ -287,6 +287,15 @@ async function run() {
   });
   check('ai-report only accepts the site and gov keys', aiBadKey.status === 404);
 
+  // 18. i18n: vi, uz and zh carry every quiz string. English copies are marked for native review.
+  for (const code of ['vi', 'uz', 'zh']) {
+    const strings = require(`../mobile-app/src/i18n/${code}.json`);
+    const missingQuiz = Object.keys(EN_STRINGS).filter((k) => k.startsWith('quiz.') && !(k in strings));
+    check(`${code} has every quiz.* key`, missingQuiz.length === 0);
+    check(`${code} marks its English quiz copies TODO-NATIVE-REVIEW`,
+      typeof strings['//TODO-NATIVE-REVIEW'] === 'string' && strings['//TODO-NATIVE-REVIEW'].includes('TODO-NATIVE-REVIEW'));
+  }
+
   return steps;
 }
 
