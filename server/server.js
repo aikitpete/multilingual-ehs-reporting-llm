@@ -47,6 +47,52 @@ function requireAdmin(req, res) {
 
 const reports = [];
 const trainingMaterials = [];
+
+// Limits and allowed values for POST /reports. Unknown fields are dropped.
+const MAX_REPORT_BYTES = 16 * 1024;
+const CATEGORIES = ['falls', 'electrical', 'fire', 'heat', 'chemical', 'other'];
+const SEVERITIES = ['low', 'medium', 'high'];
+const OPTIONAL_REPORT_FIELDS = { categoryLabel: 60, severityLabel: 60, note: 2000, lang: 10, langLabel: 60, photoUri: 500 };
+
+// Keeps only the known fields, with the expected types and lengths.
+// Returns { report } on success or { error } with a message.
+function validateReport(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { error: 'body must be a JSON object' };
+  const category = typeof data.category === 'string' ? data.category.trim().toLowerCase() : '';
+  if (!CATEGORIES.includes(category)) return { error: 'category must be one of: ' + CATEGORIES.join(', ') };
+  const severity = typeof data.severity === 'string' ? data.severity.trim().toLowerCase() : '';
+  if (!SEVERITIES.includes(severity)) return { error: 'severity must be one of: ' + SEVERITIES.join(', ') };
+  const location = typeof data.location === 'string' ? data.location.trim() : '';
+  if (!location || location.length > 100) return { error: 'location is required (max 100 characters)' };
+  const report = { category, severity, location };
+  for (const [field, max] of Object.entries(OPTIONAL_REPORT_FIELDS)) {
+    if (data[field] === undefined || data[field] === null) continue;
+    if (typeof data[field] !== 'string' || data[field].length > max) {
+      return { error: field + ' must be a string (max ' + max + ' characters)' };
+    }
+    report[field] = data[field];
+  }
+  return { report };
+}
+
+// Collects the request body up to `limit` bytes, then calls onBody(text).
+// Over the limit the body is drained and the caller gets 413.
+function readBody(req, res, limit, onBody) {
+  const chunks = [];
+  let size = 0;
+  let tooLarge = false;
+  req.on('data', (chunk) => {
+    if (tooLarge) return;
+    size += chunk.length;
+    if (size > limit) { tooLarge = true; chunks.length = 0; return; }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    if (tooLarge) return send(res, 413, { error: 'payload too large (max ' + limit + ' bytes)' });
+    onBody(Buffer.concat(chunks).toString('utf8'));
+  });
+}
+
 // Last-generated AI report per dashboard (key: "site" or "gov"), so a
 // reload shows the previous result immediately instead of an empty state.
 const aiReportCache = {};
@@ -216,21 +262,20 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.url === '/reports' && req.method === 'POST') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
+    return readBody(req, res, MAX_REPORT_BYTES, (body) => {
       let data;
       try {
         data = JSON.parse(body);
       } catch (e) {
         return send(res, 400, { error: 'invalid json' });
       }
-      const report = { ...data, id: 'r' + Date.now(), receivedAt: new Date().toISOString() };
+      const checked = validateReport(data);
+      if (checked.error) return send(res, 400, { error: checked.error });
+      const report = { ...checked.report, id: 'r' + crypto.randomBytes(6).toString('hex'), receivedAt: new Date().toISOString() };
       reports.unshift(report);
-      console.log('New report:', report.categoryLabel, report.severityLabel, '(' + report.lang + ')');
+      console.log('New report:', report.categoryLabel || report.category, report.severityLabel || report.severity, '(' + (report.lang || '-') + ')');
       send(res, 201, report);
     });
-    return;
   }
 
   if (req.url === '/ai-feedback' && req.method === 'POST') {

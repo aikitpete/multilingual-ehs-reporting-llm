@@ -236,6 +236,25 @@ async function run() {
     closed.kill();
   }
 
+  check('worker language is hidden from unauthenticated GET /reports', afterDemo.length > 0
+    && afterDemo.every((r) => !('lang' in r) && !('langLabel' in r) && !('photoUri' in r)));
+  const adminList = await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json();
+  check('admin GET /reports still includes worker language', adminList.some((r) => r.lang === 'vi'));
+
+  // 15. Field validation and size limit on POST /reports.
+  const postJson = (body) => fetch(`${BASE}/reports`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const countBefore = (await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json()).length;
+  check('POST /reports {} is rejected with 400', (await postJson({})).status === 400);
+  check('POST /reports with an unknown category is rejected with 400', (await postJson({ ...sample, category: 'bogus' })).status === 400);
+  const capital = await postJson({ ...sample, category: 'Falls' });
+  check('POST /reports normalises category case (Falls -> falls)', capital.status === 201 && (await capital.json()).category === 'falls');
+  const oversize = await postJson({ ...sample, note: 'x'.repeat(64 * 1024) });
+  check('POST /reports over 16 KB is rejected with 413', oversize.status === 413);
+  const countAfter = (await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json()).length;
+  check('rejected reports are not stored', countAfter === countBefore + 1);
+
   return steps;
 }
 
