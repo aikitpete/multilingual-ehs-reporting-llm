@@ -17,6 +17,11 @@ const EN_STRINGS = require('../mobile-app/src/i18n/en.json');
 
 const PORT = 4099;
 const BASE = `http://localhost:${PORT}`;
+// Admin secret for the throwaway test server. Dashboard-only routes must
+// send it; the mobile submission routes never do.
+const ADMIN_SECRET = 'e2e-test-secret';
+const ADMIN = { 'x-admin-secret': ADMIN_SECRET };
+const CLOSED_PORT = 4098; // second instance with no ADMIN_SECRET: default deny
 
 function tally(items, key) {
   const counts = {};
@@ -102,10 +107,10 @@ async function run() {
   // by reportId; posting again for the same reportId must upsert, not duplicate.
   const material = { reportId: posted.id, titleEn: 'Electrical hazard', quiz: { q: 'test?', correct: 'a', wrong: 'b' } };
   await fetch(`${BASE}/training-materials`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(material),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...ADMIN }, body: JSON.stringify(material),
   });
   await fetch(`${BASE}/training-materials`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...material, titleEn: 'Electrical hazard (regenerated)' }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...ADMIN }, body: JSON.stringify({ ...material, titleEn: 'Electrical hazard (regenerated)' }),
   });
   const materials = await (await fetch(`${BASE}/training-materials`)).json();
   check('training-materials POST upserts by reportId, not duplicates', materials.filter((m) => m.reportId === posted.id).length === 1);
@@ -175,7 +180,7 @@ async function run() {
   for (const posted_ of [fallPosted, cablePosted]) {
     await fetch(`${BASE}/training-materials`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...ADMIN },
       body: JSON.stringify({ reportId: posted_.id, titleEn: `${posted_.categoryLabel} hazard`, quiz: { q: 'q', correct: 'a', wrong: 'b' } }),
     });
   }
@@ -200,12 +205,43 @@ async function run() {
   });
   check('ai-feedback handles an empty note without erroring', aiEmptyRes.status === 200);
 
+  // 14. Admin gate. Dashboard-only routes refuse callers without the secret.
+  const reportsBefore = await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json();
+  const noSecret = await fetch(`${BASE}/reports`, { method: 'DELETE' });
+  check('DELETE /reports without the admin secret returns 401', noSecret.status === 401);
+  const wrongSecret = await fetch(`${BASE}/reports`, { method: 'DELETE', headers: { 'x-admin-secret': 'wrong' } });
+  check('DELETE /reports with a wrong admin secret returns 403', wrongSecret.status === 403);
+  const rowNoSecret = await fetch(`${BASE}/reports/${posted.id}`, { method: 'DELETE' });
+  check('DELETE /reports/:id without the admin secret returns 401', rowNoSecret.status === 401);
+  const reportsAfter = await (await fetch(`${BASE}/reports`, { headers: ADMIN })).json();
+  check('refused deletes leave every report in place', reportsAfter.length === reportsBefore.length);
+
+  const aiNoSecret = await fetch(`${BASE}/ai-report/site`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: '<b>x</b>' }),
+  });
+  check('POST /ai-report/site without the admin secret returns 401', aiNoSecret.status === 401);
+
+  const closed = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
+    env: { ...process.env, PORT: String(CLOSED_PORT), ADMIN_SECRET: '', DEMO_OPEN: '' },
+    stdio: 'pipe',
+  });
+  try {
+    const closedBase = `http://localhost:${CLOSED_PORT}`;
+    for (let i = 0; i < 50; i++) {
+      try { await fetch(`${closedBase}/reports`); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); }
+    }
+    const closedDelete = await fetch(`${closedBase}/reports`, { method: 'DELETE', headers: { 'x-admin-secret': 'anything' } });
+    check('with ADMIN_SECRET unset, admin routes are denied by default (403)', closedDelete.status === 403);
+  } finally {
+    closed.kill();
+  }
+
   return steps;
 }
 
 async function main() {
   const server = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), ADMIN_SECRET, DEMO_OPEN: '' },
     stdio: 'pipe',
   });
   server.on('error', (e) => { console.error('failed to start server:', e); process.exit(1); });

@@ -444,6 +444,17 @@
 </div>
 
 <script>
+// Admin secret for mutating and full-data requests. Stored once per browser:
+//   localStorage.setItem('anjeontok-admin-secret', '<secret>')
+function adminHeaders(extra) {
+  var h = extra || {};
+  var secret = null;
+  try { secret = localStorage.getItem('anjeontok-admin-secret'); } catch (e) { /* storage blocked */ }
+  if (secret) h['x-admin-secret'] = secret;
+  return h;
+}
+</script>
+<script>
   // Set before any other script below runs — several IIFEs POST to this on
   // load, not just after a user action, so it must exist first.
   window.MOBILE_SERVER_URL = 'https://teacher-achieved-encyclopedia-precipitation.trycloudflare.com';
@@ -814,7 +825,7 @@
       materialsById[r.id] = material;
       if (window.MOBILE_SERVER_URL) {
         fetch(window.MOBILE_SERVER_URL + '/training-materials', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(material),
+          method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(material),
         }).catch(function () { /* best-effort sync — card still shows locally either way */ });
       }
       return material;
@@ -986,7 +997,7 @@
         // server confirms the delete -- except a 404, which means the record
         // is already gone (e.g. the server restarted and lost its in-memory
         // data): that's the outcome we wanted anyway, so remove with no alert.
-        fetch(MOBILE_SERVER_URL + '/reports/' + id, { method: 'DELETE' }).then(function (r) {
+        fetch(MOBILE_SERVER_URL + '/reports/' + id, { method: 'DELETE', headers: adminHeaders() }).then(function (r) {
           if (r.status === 404) return remove();
           if (!r.ok) throw new Error('server refused delete: ' + r.status);
           remove();
@@ -999,7 +1010,7 @@
     });
 
     function pollMobileReports() {
-      fetch(MOBILE_SERVER_URL + '/reports').then(function (r) { return r.json(); }).then(function (list) {
+      fetch(MOBILE_SERVER_URL + '/reports', { headers: adminHeaders() }).then(function (r) { return r.json(); }).then(function (list) {
         // Two-way sync: a report can vanish from the server (deleted, or the
         // server process restarted and lost its in-memory data) without this
         // tab knowing. Previously this only ever added rows for new ids, so
@@ -1236,7 +1247,7 @@
         btn.disabled = false;
         if (MOBILE_SERVER_URL) {
           fetch(MOBILE_SERVER_URL + '/ai-report/site', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: html }),
+            method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ html: html }),
           }).catch(function () {});
         }
       }, 1100);
@@ -1325,7 +1336,7 @@
   })();
   document.getElementById('dev-clear-btn').addEventListener('click', function () {
     if (!confirm('Clear all mobile-submitted demo reports and training materials? This cannot be undone.')) return;
-    fetch(window.MOBILE_SERVER_URL + '/reports', { method: 'DELETE' })
+    fetch(window.MOBILE_SERVER_URL + '/reports', { method: 'DELETE', headers: adminHeaders() })
       .then(function () { location.reload(); })
       .catch(function () { alert('Could not reach the server.'); });
   });

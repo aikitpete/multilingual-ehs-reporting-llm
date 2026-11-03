@@ -5,6 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 // Falls back to server/.env (one line: ANTHROPIC_API_KEY=sk-...) when the
 // key isn't already in the environment. Every restart this session needed
@@ -20,6 +21,30 @@ if (!process.env.ANTHROPIC_API_KEY) {
 }
 
 const PORT = process.env.PORT || 4001;
+
+// Admin gate for mutating dashboard routes. Callers send the shared secret in
+// the x-admin-secret header. With ADMIN_SECRET unset, admin routes are denied
+// (default deny). DEMO_OPEN=1 is the explicit opt-out for a local demo.
+const ADMIN_SECRET = process.env.ADMIN_SECRET || '';
+const DEMO_OPEN = process.env.DEMO_OPEN === '1';
+
+function hasAdminSecret(req) {
+  const given = req.headers['x-admin-secret'];
+  if (!ADMIN_SECRET || typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(ADMIN_SECRET);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Sends the error and returns false when the request may not run an admin action.
+function requireAdmin(req, res) {
+  if (DEMO_OPEN) return true;
+  if (!ADMIN_SECRET) { send(res, 403, { error: 'admin disabled: set ADMIN_SECRET' }); return false; }
+  if (req.headers['x-admin-secret'] === undefined) { send(res, 401, { error: 'admin secret required' }); return false; }
+  if (!hasAdminSecret(req)) { send(res, 403, { error: 'invalid admin secret' }); return false; }
+  return true;
+}
+
 const reports = [];
 const trainingMaterials = [];
 // Last-generated AI report per dashboard (key: "site" or "gov"), so a
@@ -171,7 +196,7 @@ function send(res, status, body) {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, bypass-tunnel-reminder',
+    'Access-Control-Allow-Headers': 'Content-Type, bypass-tunnel-reminder, x-admin-secret, Idempotency-Key',
   });
   res.end(JSON.stringify(body));
 }
@@ -180,7 +205,8 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
 
   if (req.url === '/reports' && req.method === 'GET') {
-    return send(res, 200, reports.map(publicReport));
+    // Worker language and photo path are returned only to admin callers.
+    return send(res, 200, hasAdminSecret(req) ? reports : reports.map(publicReport));
   }
 
   // Aggregate count for the government page, so it never has to download
@@ -243,6 +269,7 @@ const server = http.createServer((req, res) => {
   // presenter can reset the demo data. Never surfaced in the app UI; only
   // the discrete dashboard control below calls this.
   if (req.url === '/reports' && req.method === 'DELETE') {
+    if (!requireAdmin(req, res)) return;
     reports.length = 0;
     trainingMaterials.length = 0;
     console.log('Reports and training materials cleared (dev reset).');
@@ -251,6 +278,7 @@ const server = http.createServer((req, res) => {
 
   // Per-item delete for the dashboard's row-level delete button.
   if (req.url.indexOf('/reports/') === 0 && req.method === 'DELETE') {
+    if (!requireAdmin(req, res)) return;
     const id = req.url.slice('/reports/'.length);
     const idx = reports.findIndex((r) => r.id === id);
     if (idx === -1) return send(res, 404, { error: 'not found' });
@@ -271,6 +299,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.url.indexOf('/ai-report/') === 0 && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
     const key = req.url.slice('/ai-report/'.length);
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
@@ -292,6 +321,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.url === '/training-materials' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {

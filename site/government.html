@@ -239,6 +239,17 @@
   </div>
 </div>
 <script>
+// Admin secret for mutating and full-data requests. Stored once per browser:
+//   localStorage.setItem('anjeontok-admin-secret', '<secret>')
+function adminHeaders(extra) {
+  var h = extra || {};
+  var secret = null;
+  try { secret = localStorage.getItem('anjeontok-admin-secret'); } catch (e) { /* storage blocked */ }
+  if (secret) h['x-admin-secret'] = secret;
+  return h;
+}
+</script>
+<script>
   // Live-updates the aggregate report count from the same shared server the
   // mobile app posts to and the management dashboard polls -- aggregate
   // count only, never individual report content (governance model: this
@@ -383,7 +394,7 @@
         btn.disabled = false;
         busy = false;
         fetch(GOV_SERVER_URL + '/ai-report/gov', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: html }),
+          method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ html: html }),
         }).catch(function () {});
       }, 1100);
     });
