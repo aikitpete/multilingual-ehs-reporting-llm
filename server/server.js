@@ -98,6 +98,24 @@ function readBody(req, res, limit, onBody) {
 // Last-generated AI report per dashboard (key: "site" or "gov"), so a
 // reload shows the previous result immediately instead of an empty state.
 const aiReportCache = {};
+const AI_REPORT_KEYS = ['site', 'gov'];
+const MAX_AI_REPORT_BYTES = 256 * 1024;
+
+// The dashboards only need these tags, and none of them keep attributes.
+const AI_REPORT_TAGS = ['h3', 'h4', 'p', 'ul', 'ol', 'li', 'b', 'strong', 'i', 'em', 'br', 'span', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td'];
+
+// Removes script/style/iframe/object/embed blocks, keeps allow-listed tags
+// without attributes, drops other tags, and escapes any remaining "<".
+function sanitizeReportHtml(input) {
+  return String(input)
+    .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?[a-zA-Z][^>]*>|</g, (m) => {
+      if (m === '<') return '&lt;';
+      const tag = m.match(/^<\/?([a-zA-Z][a-zA-Z0-9]*)/)[1].toLowerCase();
+      if (!AI_REPORT_TAGS.includes(tag)) return '';
+      return m.charAt(1) === '/' ? '</' + tag + '>' : '<' + tag + '>';
+    });
+}
 
 // Fields returned to unauthenticated callers. Worker language and the device
 // photo path identify the worker, so they are left out of the public view.
@@ -358,25 +376,25 @@ const server = http.createServer((req, res) => {
   // Generate again.
   if (req.url.indexOf('/ai-report/') === 0 && req.method === 'GET') {
     const key = req.url.slice('/ai-report/'.length);
+    if (!AI_REPORT_KEYS.includes(key)) return send(res, 404, { error: 'not found' });
     return send(res, 200, { html: aiReportCache[key] || null });
   }
 
   if (req.url.indexOf('/ai-report/') === 0 && req.method === 'POST') {
     if (!requireAdmin(req, res)) return;
     const key = req.url.slice('/ai-report/'.length);
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
+    if (!AI_REPORT_KEYS.includes(key)) return send(res, 404, { error: 'not found' });
+    return readBody(req, res, MAX_AI_REPORT_BYTES, (body) => {
       let data;
       try {
         data = JSON.parse(body);
       } catch (e) {
         return send(res, 400, { error: 'invalid json' });
       }
-      aiReportCache[key] = data.html;
+      if (!data || typeof data.html !== 'string') return send(res, 400, { error: 'html must be a string' });
+      aiReportCache[key] = sanitizeReportHtml(data.html);
       send(res, 200, { ok: true });
     });
-    return;
   }
 
   if (req.url === '/training-materials' && req.method === 'GET') {

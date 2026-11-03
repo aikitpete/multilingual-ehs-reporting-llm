@@ -271,6 +271,22 @@ async function run() {
   });
   check('a malformed Idempotency-Key is rejected with 400', badKey.status === 400);
 
+  // 17. AI report HTML is sanitised on the way in: no script, handlers or links.
+  const hostile = '<h4>Title</h4><p onclick="x">Hi <img src=x onerror=alert(1)></p><script>alert(2)</script>'
+    + '<b>ok</b> <a href="javascript:x">link</a> a < b';
+  const aiPost = await fetch(`${BASE}/ai-report/site`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...ADMIN }, body: JSON.stringify({ html: hostile }),
+  });
+  check('POST /ai-report/site with the admin secret is accepted', aiPost.status === 200);
+  const aiStored = (await (await fetch(`${BASE}/ai-report/site`)).json()).html;
+  check('stored AI report keeps allow-listed markup', aiStored.includes('<h4>Title</h4>') && aiStored.includes('<b>ok</b>'));
+  check('stored AI report has no script, event handler, img or link', !/<script|onerror|onclick|<img|<a\b|javascript:/i.test(aiStored));
+  check('stray "<" in AI report text is escaped', aiStored.includes('a &lt; b'));
+  const aiBadKey = await fetch(`${BASE}/ai-report/anything`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...ADMIN }, body: JSON.stringify({ html: 'x' }),
+  });
+  check('ai-report only accepts the site and gov keys', aiBadKey.status === 404);
+
   return steps;
 }
 
